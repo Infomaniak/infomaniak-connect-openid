@@ -131,6 +131,13 @@ class OpenID_Connect_Infomaniak_Client {
 	private $state_time_limit = 180;
 
 	/**
+	 * Cookie that identifies the browser that started a login.
+	 *
+	 * @var string
+	 */
+	const BROWSER_COOKIE = 'infomaniak-connect-openid-browser';
+
+	/**
 	 * The logger object instance.
 	 *
 	 * @var OpenID_Connect_Infomaniak_Option_Logger
@@ -569,6 +576,11 @@ class OpenID_Connect_Infomaniak_Client {
 	 */
 	public function check_state( $state ) {
 
+		if ( ! is_string( $state ) || ! preg_match( '/^[a-f0-9]{32}$/', $state ) ) {
+			do_action( 'infomaniak-connect-openid-state-not-found', $state );
+			return false;
+		}
+
 		$state_found = true;
 
 		if ( ! get_option( '_transient_infomaniak-connect-openid-state--' . $state ) ) {
@@ -582,7 +594,187 @@ class OpenID_Connect_Infomaniak_Client {
 			do_action( 'infomaniak-connect-openid-state-expired', $state );
 		}
 
-		return boolval( $valid );
+		if ( ! $valid ) {
+			return false;
+		}
+
+		// The state must come back to the browser that started the login, and only once.
+		$binding = get_transient( 'infomaniak-connect-openid-state--' . $state . '--browser' );
+		$browser_id = $this->get_browser_id();
+		$reason = '';
+		if ( empty( $binding ) ) {
+			$reason = 'State is not linked to a browser.';
+		} elseif ( empty( $browser_id ) ) {
+			$reason = 'Browser cookie missing from the request.';
+		} elseif ( ! hash_equals( $binding, $this->hash_browser_id( $browser_id ) ) ) {
+			$reason = 'Browser cookie does not match the state.';
+		}
+
+		if ( ! empty( $reason ) ) {
+			do_action( 'infomaniak-connect-openid-state-not-found', $state );
+			$this->logger->log( $reason, 'invalid-state' );
+			return false;
+		}
+
+		delete_transient( 'infomaniak-connect-openid-state--' . $state . '--browser' );
+
+		return true;
+	}
+
+	/**
+	 * Link a state to the browser that started the login.
+	 *
+	 * @param string $state      The state hash.
+	 * @param string $browser_id The browser identifier from the browser cookie.
+	 *
+	 * @return void
+	 */
+	public function bind_state( $state, $browser_id ) {
+		set_transient( 'infomaniak-connect-openid-state--' . $state . '--browser', $this->hash_browser_id( $browser_id ), $this->state_time_limit );
+	}
+
+	/**
+	 * Whether a state has already been linked to a browser.
+	 *
+	 * @param string $state The state hash.
+	 *
+	 * @return bool
+	 */
+	public function is_state_bound( $state ) {
+		return ! empty( get_transient( 'infomaniak-connect-openid-state--' . $state . '--browser' ) );
+	}
+
+	/**
+	 * Whether a state is linked to the current browser.
+	 *
+	 * @param string $state The state hash.
+	 *
+	 * @return bool
+	 */
+	public function is_state_bound_to_browser( $state ) {
+		$binding = get_transient( 'infomaniak-connect-openid-state--' . $state . '--browser' );
+		$browser_id = $this->get_browser_id();
+
+		return ! empty( $binding ) && ! empty( $browser_id ) && hash_equals( $binding, $this->hash_browser_id( $browser_id ) );
+	}
+
+	/**
+	 * Store the authorization URL for a state that still needs linking to a browser.
+	 *
+	 * @param string $state The state hash.
+	 * @param string $url   The authorization URL.
+	 *
+	 * @return void
+	 */
+	public function set_state_url( $state, $url ) {
+		set_transient( 'infomaniak-connect-openid-state--' . $state . '--url', $url, $this->state_time_limit );
+	}
+
+	/**
+	 * Get the authorization URL stored for a state.
+	 *
+	 * @param string $state The state hash.
+	 *
+	 * @return string Empty when none is stored.
+	 */
+	public function get_state_url( $state ) {
+		$url = get_transient( 'infomaniak-connect-openid-state--' . $state . '--url' );
+
+		return is_string( $url ) ? $url : '';
+	}
+
+	/**
+	 * Remove a state and everything stored with it.
+	 *
+	 * The nonce and PKCE code_verifier are stored inside the state transient itself.
+	 *
+	 * @param string $state The state hash.
+	 *
+	 * @return void
+	 */
+	public function delete_state( $state ) {
+		delete_transient( 'infomaniak-connect-openid-state--' . $state );
+		delete_transient( 'infomaniak-connect-openid-state--' . $state . '--browser' );
+		delete_transient( 'infomaniak-connect-openid-state--' . $state . '--url' );
+	}
+
+	/**
+	 * Get the browser identifier from the browser cookie.
+	 *
+	 * @return string Empty when the cookie is missing or malformed.
+	 */
+	public function get_browser_id() {
+		if ( empty( $_COOKIE[ self::BROWSER_COOKIE ] ) || ! is_string( $_COOKIE[ self::BROWSER_COOKIE ] ) ) {
+			return '';
+		}
+
+		$browser_id = sanitize_text_field( wp_unslash( $_COOKIE[ self::BROWSER_COOKIE ] ) );
+
+		return preg_match( '/^[a-f0-9]{32}$/', $browser_id ) ? $browser_id : '';
+	}
+
+	/**
+	 * Get the browser identifier, setting the browser cookie if it is missing and headers allow it.
+	 *
+	 * @return string Empty when there is no cookie and it can no longer be set.
+	 */
+	public function ensure_browser_id() {
+		$browser_id = $this->get_browser_id();
+		if ( ! empty( $browser_id ) ) {
+			return $browser_id;
+		}
+
+		if ( $this->headers_sent() ) {
+			return '';
+		}
+
+		$browser_id = bin2hex( random_bytes( 16 ) );
+		$this->send_browser_cookie( $browser_id );
+		$_COOKIE[ self::BROWSER_COOKIE ] = $browser_id;
+
+		return $browser_id;
+	}
+
+	/**
+	 * Whether response headers have already been sent.
+	 *
+	 * @return bool
+	 */
+	protected function headers_sent() {
+		return headers_sent();
+	}
+
+	/**
+	 * Send the browser cookie.
+	 *
+	 * @param string $browser_id The browser identifier.
+	 *
+	 * @return void
+	 */
+	protected function send_browser_cookie( $browser_id ) {
+		setcookie(
+			self::BROWSER_COOKIE,
+			$browser_id,
+			array(
+				'expires'  => 0,
+				'path'     => '/',
+				'domain'   => COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
+				'secure'   => is_ssl(),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			)
+		);
+	}
+
+	/**
+	 * Hash a browser identifier for storage.
+	 *
+	 * @param string $browser_id The browser identifier.
+	 *
+	 * @return string
+	 */
+	private function hash_browser_id( $browser_id ) {
+		return wp_hash( $browser_id );
 	}
 
 	/**

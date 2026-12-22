@@ -54,6 +54,10 @@ class Test_Authentication extends Infomaniak_OpenID_Connect_TestCase {
      */
     public function test_authentication_url() {
 
+        // The URL is returned directly only when the state can be bound to a browser.
+        $this->mock_client->method('new_state')->willReturn(str_repeat('a', 32));
+        $this->mock_client->method('ensure_browser_id')->willReturn(str_repeat('b', 32));
+
         $auth_url = $this->client_wrapper->get_authentication_url('test-state');
 
         $this->assertStringContainsString('response_type=code', $auth_url);
