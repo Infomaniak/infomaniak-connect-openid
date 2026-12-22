@@ -601,8 +601,18 @@ class OpenID_Connect_Infomaniak_Client {
 		// The state must come back to the browser that started the login, and only once.
 		$binding = get_transient( 'infomaniak-connect-openid-state--' . $state . '--browser' );
 		$browser_id = $this->get_browser_id();
-		if ( empty( $binding ) || empty( $browser_id ) || ! hash_equals( $binding, $this->hash_browser_id( $browser_id ) ) ) {
+		$reason = '';
+		if ( empty( $binding ) ) {
+			$reason = 'State is not linked to a browser.';
+		} elseif ( empty( $browser_id ) ) {
+			$reason = 'Browser cookie missing from the request.';
+		} elseif ( ! hash_equals( $binding, $this->hash_browser_id( $browser_id ) ) ) {
+			$reason = 'Browser cookie does not match the state.';
+		}
+
+		if ( ! empty( $reason ) ) {
 			do_action( 'infomaniak-connect-openid-state-not-found', $state );
+			$this->logger->log( $reason, 'invalid-state' );
 			return false;
 		}
 

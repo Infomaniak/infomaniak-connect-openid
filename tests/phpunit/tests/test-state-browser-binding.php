@@ -19,12 +19,13 @@ class Test_State_Browser_Binding extends Infomaniak_OpenID_Connect_TestCase {
     /**
      * Create a client whose header and cookie output can be controlled.
      *
-     * @param bool $headers_sent Whether headers count as already sent.
+     * @param bool                                         $headers_sent Whether headers count as already sent.
+     * @param OpenID_Connect_Infomaniak_Option_Logger|null $logger       Logger, or null for a mock.
      *
      * @return OpenID_Connect_Infomaniak_Client
      */
-    private function create_client( bool $headers_sent = false ): OpenID_Connect_Infomaniak_Client {
-        $logger = $this->createMock( 'OpenID_Connect_Infomaniak_Option_Logger' );
+    private function create_client( bool $headers_sent = false, $logger = null ): OpenID_Connect_Infomaniak_Client {
+        $logger = $logger ?? $this->createMock( 'OpenID_Connect_Infomaniak_Option_Logger' );
 
         return new class( $headers_sent, $logger ) extends OpenID_Connect_Infomaniak_Client {
             /**
@@ -229,6 +230,51 @@ class Test_State_Browser_Binding extends Infomaniak_OpenID_Connect_TestCase {
         $this->assertSame( $browser_id, $this->create_client( true )->ensure_browser_id(), 'An existing cookie should be reused.' );
 
         $this->clear_browser_cookie();
+    }
+
+    /**
+     * A failed state binding check logs which part of the check failed.
+     *
+     * @dataProvider failed_state_reason_provider
+     *
+     * @param string $scenario The failure to set up.
+     * @param string $reason   The expected log message.
+     */
+    public function test_check_state_logs_failure_reason( $scenario, $reason ) {
+        $this->clear_browser_cookie();
+        $logger = $this->createMock( 'OpenID_Connect_Infomaniak_Option_Logger' );
+        $logger->expects( $this->once() )
+            ->method( 'log' )
+            ->with( $reason, 'invalid-state' );
+
+        $client = $this->create_client( false, $logger );
+        $browser_id = $client->ensure_browser_id();
+        $state = $client->new_state( home_url() );
+
+        if ( 'missing-cookie' === $scenario ) {
+            $client->bind_state( $state, $browser_id );
+            $this->clear_browser_cookie();
+        } elseif ( 'other-browser' === $scenario ) {
+            $client->bind_state( $state, $browser_id );
+            $_COOKIE[ OpenID_Connect_Infomaniak_Client::BROWSER_COOKIE ] = str_repeat( 'a', 32 );
+        }
+
+        $this->assertFalse( $client->check_state( $state ) );
+
+        $this->clear_browser_cookie();
+    }
+
+    /**
+     * State binding failures and their log messages.
+     *
+     * @return array
+     */
+    public function failed_state_reason_provider() {
+        return array(
+            'state not bound'      => array( 'unbound', 'State is not linked to a browser.' ),
+            'browser cookie lost'  => array( 'missing-cookie', 'Browser cookie missing from the request.' ),
+            'other browser cookie' => array( 'other-browser', 'Browser cookie does not match the state.' ),
+        );
     }
 
     /**
