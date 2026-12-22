@@ -837,10 +837,18 @@ class OpenID_Connect_Infomaniak_Client_Wrapper {
 			)
 		);
 
-		// If we found existing users, grab the first one returned.
+		// Return the first user whose stored identity is the same string.
+		// The database comparison above is case-, accent- and space-insensitive,
+		// so each candidate is verified against the exact stored value.
+		foreach ( $user_query->get_results() as $user ) {
+			$stored_identities = get_user_meta( $user->ID, 'infomaniak-connect-openid-subject-identity', false );
+			if ( in_array( strval( $subject_identity ), array_map( 'strval', $stored_identities ), true ) ) {
+				return $user;
+			}
+		}
+
 		if ( $user_query->get_total() > 0 ) {
-			$users = $user_query->get_results();
-			return $users[0];
+			$this->logger->log( 'No user has exactly this subject identity; users with a similar one were ignored.', __METHOD__ );
 		}
 
 		return false;
@@ -1146,12 +1154,35 @@ class OpenID_Connect_Infomaniak_Client_Wrapper {
 		// Before trying to create the user, first check if a matching user exists.
 		if ( $this->settings->link_existing_users ) {
 			$uid = null;
+			$claimed_value = '';
+			$stored_value = '';
 			if ( $this->settings->identify_with_username ) {
 				$uid = username_exists( $username );
+				if ( ! empty( $uid ) ) {
+					// Compare the user name before it is sanitized, without any email domain.
+					$desired_username = $this->get_desired_username_from_claim( $user_claim );
+					$claimed_value = is_scalar( $desired_username ) ? explode( '@', (string) $desired_username )[0] : '';
+					$stored_value = get_userdata( $uid )->user_login;
+				}
 			} else {
 				$uid = email_exists( $email );
+				if ( ! empty( $uid ) ) {
+					$claimed_value = trim( $email );
+					$stored_value = get_userdata( $uid )->user_email;
+				}
 			}
 			if ( ! empty( $uid ) ) {
+				// The matched user must have this same value, ignoring ASCII letter case.
+				if ( $this->lowercase_ascii( $claimed_value ) !== $this->lowercase_ascii( $stored_value ) ) {
+					$this->logger->log( "Existing user ($uid) not linked: its stored value differs from the claim.", __METHOD__ );
+					return new WP_Error( 'link-user-mismatch', __( 'Your login could not be linked to an existing account. Contact the site administrator.', 'infomaniak-connect-openid' ), $user_claim );
+				}
+
+				$can_link = $this->validate_existing_user_link( $uid, $subject_identity, $user_claim );
+				if ( is_wp_error( $can_link ) ) {
+					return $can_link;
+				}
+
 				$user = $this->update_existing_user( $uid, $subject_identity );
 				do_action( 'infomaniak-connect-openid-update-user-using-current-claim', $user, $user_claim );
 				$end_time = microtime( true );
@@ -1232,5 +1263,127 @@ class OpenID_Connect_Infomaniak_Client_Wrapper {
 
 		// Return our updated user.
 		return get_user_by( 'id', $uid );
+	}
+
+	/**
+	 * Check whether an existing WordPress user may be linked to the authenticated IDP identity.
+	 *
+	 * Matching by email requires the IDP to confirm the email is verified, unless the
+	 * site opts in to linking without verification. The confirmation only counts for
+	 * the address in the email claim. Matching by user name always
+	 * requires that opt-in. A user already linked to a different IDP identity is
+	 * never linked to another one.
+	 *
+	 * @param int                  $uid              The matched WordPress user ID.
+	 * @param string               $subject_identity The authenticated user's identity with the IDP.
+	 * @param array<string, mixed> $user_claim       The authorized user claim.
+	 *
+	 * @return true|WP_Error
+	 */
+	public function validate_existing_user_link( $uid, $subject_identity, $user_claim ) {
+		$email_verified = $this->get_email_verified_from_claim( $user_claim );
+		$by_username = ! empty( $this->settings->identify_with_username );
+		$error_message = __( 'Your login could not be linked to an existing account. Contact the site administrator.', 'infomaniak-connect-openid' );
+
+		// email_verified is about the email claim, so it only counts when that is the linked address.
+		if ( ! $by_username && true === $email_verified ) {
+			$linked_email = $this->get_email_from_claim( $user_claim );
+			$claim_email = isset( $user_claim['email'] ) ? $user_claim['email'] : '';
+			if (
+				! is_string( $linked_email ) ||
+				! is_string( $claim_email ) ||
+				'' === trim( $claim_email ) ||
+				$this->lowercase_ascii( trim( $linked_email ) ) !== $this->lowercase_ascii( trim( $claim_email ) )
+			) {
+				$email_verified = null;
+			}
+		}
+
+		if ( ! $by_username && false === $email_verified ) {
+			return new WP_Error( 'link-email-not-verified', $error_message, $user_claim );
+		}
+
+		if ( ( $by_username || null === $email_verified ) && empty( $this->settings->link_unverified_users ) ) {
+			return new WP_Error( 'link-requires-verified-email', $error_message, $user_claim );
+		}
+
+		$existing_identity = get_user_meta( $uid, 'infomaniak-connect-openid-subject-identity', true );
+		if ( ! empty( $existing_identity ) && strval( $existing_identity ) !== strval( $subject_identity ) ) {
+			return new WP_Error( 'link-identity-mismatch', $error_message, $user_claim );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Get the user name the IDP provides, before it is sanitized.
+	 *
+	 * @param array $user_claim The IDP authenticated user claim data.
+	 *
+	 * @return string|WP_Error The raw claim value, or an error when there is none.
+	 */
+	private function get_desired_username_from_claim( $user_claim ) {
+
+		// @var string $desired_username
+		$desired_username = '';
+
+		// Allow settings to take first stab at username.
+		if ( ! empty( $this->settings->identity_key ) && isset( $user_claim[ $this->settings->identity_key ] ) ) {
+			$desired_username = $user_claim[ $this->settings->identity_key ];
+		}
+		if ( empty( $desired_username ) && isset( $user_claim['preferred_username'] ) && ! empty( $user_claim['preferred_username'] ) ) {
+			$desired_username = $user_claim['preferred_username'];
+		}
+		if ( empty( $desired_username ) && isset( $user_claim['name'] ) && ! empty( $user_claim['name'] ) ) {
+			$desired_username = $user_claim['name'];
+		}
+		if ( empty( $desired_username ) && isset( $user_claim['email'] ) && ! empty( $user_claim['email'] ) ) {
+			$tmp = explode( '@', $user_claim['email'] );
+			$desired_username = $tmp[0];
+		}
+
+		if ( empty( $desired_username ) ) {
+			// Nothing to build a name from.
+			return new WP_Error( 'no-username', __( 'No appropriate username found.', 'infomaniak-connect-openid' ), $user_claim );
+		}
+
+		return $desired_username;
+	}
+
+	/**
+	 * Lowercase the letters A to Z only.
+	 *
+	 * Used in place of strtolower(), which follows the locale before PHP 8.2.
+	 *
+	 * @param string $value The text to lowercase.
+	 *
+	 * @return string
+	 */
+	private function lowercase_ascii( $value ) {
+		return strtr( $value, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz' );
+	}
+
+	/**
+	 * Read the email_verified claim.
+	 *
+	 * @param array<string, mixed> $user_claim The authorized user claim.
+	 *
+	 * @return bool|null True or false when the IDP states it, null when absent or unrecognized.
+	 */
+	private function get_email_verified_from_claim( $user_claim ) {
+		if ( ! isset( $user_claim['email_verified'] ) ) {
+			return null;
+		}
+
+		// Some IDPs (e.g. AWS Cognito) send the value as a string.
+		$value = $user_claim['email_verified'];
+		if ( true === $value || 'true' === $value ) {
+			return true;
+		}
+		if ( false === $value || 'false' === $value ) {
+			return false;
+		}
+
+		return null;
 	}
 }

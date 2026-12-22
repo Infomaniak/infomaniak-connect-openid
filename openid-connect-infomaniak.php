@@ -398,6 +398,7 @@ class OpenID_Connect_Infomaniak {
 				'alternate_redirect_uri'   => 1,
 				'token_refresh_enable'     => 1,
 				'link_existing_users'      => defined( 'OIDC_LINK_EXISTING_USERS' ) ? intval( OIDC_LINK_EXISTING_USERS ) : 1,
+				'link_unverified_users'    => defined( 'OIDC_LINK_UNVERIFIED_USERS' ) ? intval( OIDC_LINK_UNVERIFIED_USERS ) : 0,
 				'create_if_does_not_exist' => defined( 'OIDC_CREATE_IF_DOES_NOT_EXIST' ) ? intval( OIDC_CREATE_IF_DOES_NOT_EXIST ) : 1,
 				'redirect_user_back'       => defined( 'OIDC_REDIRECT_USER_BACK' ) ? intval( OIDC_REDIRECT_USER_BACK ) : 0,
 				'redirect_on_logout'       => defined( 'OIDC_REDIRECT_ON_LOGOUT' ) ? intval( OIDC_REDIRECT_ON_LOGOUT ) : 1,

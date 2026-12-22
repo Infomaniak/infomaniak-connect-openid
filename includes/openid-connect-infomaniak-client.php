@@ -865,7 +865,8 @@ class OpenID_Connect_Infomaniak_Client {
 		}
 
 		// Make sure the id_token sub equals the user_claim sub, according to spec.
-		if ( $id_token_claim['sub'] !== $user_claim['sub'] ) {
+		// Claims are cast to strings so numeric and string representations compare equal.
+		if ( strval( $id_token_claim['sub'] ) !== strval( $user_claim['sub'] ) ) {
 			return new WP_Error( 'incorrect-user-claim', __( 'Incorrect user claim.', 'infomaniak-connect-openid' ), func_get_args() );
 		}
 
