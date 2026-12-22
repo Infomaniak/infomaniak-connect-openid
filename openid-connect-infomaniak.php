@@ -15,8 +15,9 @@
  * Plugin Name:       Infomaniak Connect for OpenID
  * Plugin URI:        https://github.com/Infomaniak/infomaniak-connect-openid
  * Description:       Connect to Infomaniak OpenID provider using Authorization Code Flow.
- * Version:           1.0.5
+ * Version:           1.0.6
  * Requires at least: 5.0
+ * Tested up to:      7.2
  * Requires PHP:      8.0
  * Author:            infomaniak
  * Author URI:        http://www.infomaniak.com
@@ -90,7 +91,7 @@ class OpenID_Connect_Infomaniak {
 	 *
 	 * @var string
 	 */
-	const VERSION = '1.0.5';
+	const VERSION = '1.0.6';
 
 	/**
 	 * Plugin settings.

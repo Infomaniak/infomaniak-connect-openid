@@ -1,12 +1,22 @@
 === Infomaniak Connect for OpenID ===
 Tags: oauth, openid, infomaniak
-Tested up to: 6.8
-Stable tag: 1.0.5
+Tested up to: 7.2
+Stable tag: 1.0.6
 License: GPLv2 or later
 
 The Infomaniak Connect for OpenID plugin allows easy integration of OAuth2 authentication with Infomaniak into your WordPress site. With this plugin, users can log into your WordPress site using their Infomaniak credentials, which simplifies the authentication process and enhances security.
 
 == Changelog ==
+
+= 1.0.6 =
+
+* Security: Harden account linking — an existing user is only linked when the IDP confirms the email address is verified, or when the new "Link Users Without Verified Email" setting is enabled
+* Security: Verify the stored subject identity exactly matches the ID token sub claim before login, preventing authentication bypass through case- or accent-insensitive database matching
+* Security: Never link a user that is already linked to a different IDP identity
+* Security: Compare claimed and stored email/username with locale-independent ASCII case folding to reject database collation look-alike matches
+* Feat: Add "Link Users Without Verified Email" setting (default off) and OIDC_LINK_UNVERIFIED_USERS constant
+* Fix: Compare sub claims as strings in validate_user_claim
+* Update tested WordPress version to 7.2
 
 = 1.0.5 =
 
