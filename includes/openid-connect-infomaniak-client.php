@@ -936,7 +936,7 @@ class OpenID_Connect_Infomaniak_Client {
 		if ( ! isset( $id_token_claim['exp'] ) ) {
 			return new WP_Error( 'missing-exp', __( 'Token missing expiration claim.', 'infomaniak-connect-openid' ), $id_token_claim );
 		}
-		if ( time() >= (int) $id_token_claim['exp'] ) {
+		if ( time() - OpenID_Connect_Infomaniak_JWT_Validator::ALLOWED_CLOCK_SKEW >= (int) $id_token_claim['exp'] ) {
 			return new WP_Error( 'token-expired', __( 'Token has expired.', 'infomaniak-connect-openid' ), $id_token_claim );
 		}
 

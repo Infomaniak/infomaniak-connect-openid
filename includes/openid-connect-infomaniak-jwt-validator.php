@@ -27,6 +27,13 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 class OpenID_Connect_Infomaniak_JWT_Validator {
 
 	/**
+	 * Seconds of clock difference allowed between this server and the IDP when checking token times.
+	 *
+	 * @var int
+	 */
+	const ALLOWED_CLOCK_SKEW = 60;
+
+	/**
 	 * Seconds to wait before fetching the JWKS again after the first failure. Doubles with each failure.
 	 *
 	 * @var int
@@ -62,6 +69,13 @@ class OpenID_Connect_Infomaniak_JWT_Validator {
 	 * @var int
 	 */
 	const LOGGED_BODY_LENGTH = 1024;
+
+	/**
+	 * Weakest RSA signing key accepted, in bits.
+	 *
+	 * @var int
+	 */
+	const RSA_MIN_KEY_BITS = 2048;
 
 	/**
 	 * The JWKS endpoint URL.
@@ -560,7 +574,7 @@ class OpenID_Connect_Infomaniak_JWT_Validator {
 			);
 		}
 
-		if ( time() >= (int) $claims['exp'] ) {
+		if ( time() - self::ALLOWED_CLOCK_SKEW >= (int) $claims['exp'] ) {
 			return new WP_Error(
 				'token-expired',
 				__( 'Token has expired.', 'infomaniak-connect-openid' )
@@ -571,6 +585,21 @@ class OpenID_Connect_Infomaniak_JWT_Validator {
 			return new WP_Error(
 				'missing-iat',
 				__( 'Token missing issued at claim.', 'infomaniak-connect-openid' )
+			);
+		}
+
+		// Reject tokens that are not yet valid, allowing for clock skew.
+		if ( isset( $claims['nbf'] ) && is_numeric( $claims['nbf'] ) && floor( (float) $claims['nbf'] ) > time() + self::ALLOWED_CLOCK_SKEW ) {
+			return new WP_Error(
+				'token-not-yet-valid',
+				__( 'Token is not yet valid.', 'infomaniak-connect-openid' )
+			);
+		}
+
+		if ( ! isset( $claims['nbf'] ) && is_numeric( $claims['iat'] ) && floor( (float) $claims['iat'] ) > time() + self::ALLOWED_CLOCK_SKEW ) {
+			return new WP_Error(
+				'token-not-yet-valid',
+				__( 'Token issued in the future.', 'infomaniak-connect-openid' )
 			);
 		}
 
@@ -788,6 +817,18 @@ class OpenID_Connect_Infomaniak_JWT_Validator {
 			return new WP_Error(
 				'invalid-public-key',
 				__( 'Failed to load public key from PEM.', 'infomaniak-connect-openid' )
+			);
+		}
+
+		// Refuse signing keys weaker than the accepted minimum.
+		$key_details = openssl_pkey_get_details( $public_key );
+		if ( ! is_array( $key_details ) || ! isset( $key_details['bits'] ) || (int) $key_details['bits'] < self::RSA_MIN_KEY_BITS ) {
+			return new WP_Error(
+				'rsa-key-too-short',
+				sprintf(
+					__( 'RSA signing key is weaker than the accepted minimum of %d bits.', 'infomaniak-connect-openid' ),
+					self::RSA_MIN_KEY_BITS
+				)
 			);
 		}
 
