@@ -863,26 +863,9 @@ class OpenID_Connect_Infomaniak_Client_Wrapper {
 	 */
 	private function get_username_from_claim( $user_claim ) {
 
-		// @var string $desired_username
-		$desired_username = '';
-
-		// Allow settings to take first stab at username.
-		if ( ! empty( $this->settings->identity_key ) && isset( $user_claim[ $this->settings->identity_key ] ) ) {
-			$desired_username = $user_claim[ $this->settings->identity_key ];
-		}
-		if ( empty( $desired_username ) && isset( $user_claim['preferred_username'] ) && ! empty( $user_claim['preferred_username'] ) ) {
-			$desired_username = $user_claim['preferred_username'];
-		}
-		if ( empty( $desired_username ) && isset( $user_claim['name'] ) && ! empty( $user_claim['name'] ) ) {
-			$desired_username = $user_claim['name'];
-		}
-		if ( empty( $desired_username ) && isset( $user_claim['email'] ) && ! empty( $user_claim['email'] ) ) {
-			$tmp = explode( '@', $user_claim['email'] );
-			$desired_username = $tmp[0];
-		}
-		if ( empty( $desired_username ) ) {
-			// Nothing to build a name from.
-			return new WP_Error( 'no-username', __( 'No appropriate username found.', 'infomaniak-connect-openid' ), $user_claim );
+		$desired_username = $this->get_desired_username_from_claim( $user_claim );
+		if ( is_wp_error( $desired_username ) ) {
+			return $desired_username;
 		}
 
 		// Don't use the full email address for a username.
@@ -1317,6 +1300,9 @@ class OpenID_Connect_Infomaniak_Client_Wrapper {
 
 	/**
 	 * Get the user name the IDP provides, before it is sanitized.
+	 *
+	 * Shared by get_username_from_claim(), which sanitizes the result, and
+	 * by the account-linking comparison, which needs the raw value.
 	 *
 	 * @param array $user_claim The IDP authenticated user claim data.
 	 *
