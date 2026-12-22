@@ -95,8 +95,11 @@ class Test_OpenID_Connect_Infomaniak_Client extends Infomaniak_OpenID_Connect_Te
      * Test validate_authentication_request with valid request
      */
     public function test_validate_authentication_request_valid() {
-        // First create a valid state
+        // First create a valid state, bound to the browser that started the login.
         $state = $this->client->new_state('https://example.com/redirect');
+        $browser_id = str_repeat('a', 32);
+        $_COOKIE[OpenID_Connect_Infomaniak_Client::BROWSER_COOKIE] = $browser_id;
+        $this->client->bind_state($state, $browser_id);
         
         $request = [
             'code' => 'test-code',
@@ -107,6 +110,8 @@ class Test_OpenID_Connect_Infomaniak_Client extends Infomaniak_OpenID_Connect_Te
         $this->assertIsArray($result);
         $this->assertEquals('test-code', $result['code']);
         $this->assertEquals($state, $result['state']);
+
+        unset($_COOKIE[OpenID_Connect_Infomaniak_Client::BROWSER_COOKIE]);
     }
 
     /**
@@ -297,9 +302,13 @@ class Test_OpenID_Connect_Infomaniak_Client extends Infomaniak_OpenID_Connect_Te
     public function test_new_state_and_check_state() {
         $redirect_to = 'https://example.com/wp-admin/';
 
-        // Generate a new state
+        // Generate a new state, bound to the browser that started the login.
         $state = $this->client->new_state($redirect_to);
         $this->assertNotEmpty($state);
+
+        $browser_id = str_repeat('a', 32);
+        $_COOKIE[OpenID_Connect_Infomaniak_Client::BROWSER_COOKIE] = $browser_id;
+        $this->client->bind_state($state, $browser_id);
 
         // Check that the state is valid
         $result = $this->client->check_state($state);
@@ -308,6 +317,8 @@ class Test_OpenID_Connect_Infomaniak_Client extends Infomaniak_OpenID_Connect_Te
         // Check that a random state is not valid
         $result = $this->client->check_state('invalid-state');
         $this->assertFalse($result);
+
+        unset($_COOKIE[OpenID_Connect_Infomaniak_Client::BROWSER_COOKIE]);
     }
 
     /**
