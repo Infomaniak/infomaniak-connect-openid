@@ -551,6 +551,7 @@ class Test_Jwks_Resilience extends Infomaniak_OpenID_Connect_TestCase {
             'iat 2min in the future'     => array( 'future-iat', array( 'iat' => time() + 120 ), 'token-not-yet-valid' ),
             'nbf 2min in the future'     => array( 'future-nbf', array( 'nbf' => time() + 120 ), 'token-not-yet-valid' ),
             'nbf 30s in the future'      => array( 'nbf-within-leeway', array( 'nbf' => time() + 30 ), null ),
+            'future iat with safe nbf'   => array( 'future-iat-with-nbf', array( 'nbf' => time() + 30, 'iat' => time() + 120 ), 'token-not-yet-valid' ),
         );
     }
 

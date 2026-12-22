@@ -300,10 +300,6 @@ class OpenID_Connect_Infomaniak_JWT_Validator {
 				return $state['jwks'];
 			}
 
-			$this->logger->log(
-				sprintf( 'JWKS unavailable, next retry at %s.', wp_date( 'Y-m-d H:i', $state['retry_at'] ) ),
-				'jwks-fetch-failed'
-			);
 			return new WP_Error(
 				'jwks-fetch-failed',
 				__( 'Failed to fetch JWKS from identity provider.', 'infomaniak-connect-openid' )
@@ -596,7 +592,7 @@ class OpenID_Connect_Infomaniak_JWT_Validator {
 			);
 		}
 
-		if ( ! isset( $claims['nbf'] ) && is_numeric( $claims['iat'] ) && floor( (float) $claims['iat'] ) > time() + self::ALLOWED_CLOCK_SKEW ) {
+		if ( is_numeric( $claims['iat'] ) && floor( (float) $claims['iat'] ) > time() + self::ALLOWED_CLOCK_SKEW ) {
 			return new WP_Error(
 				'token-not-yet-valid',
 				__( 'Token issued in the future.', 'infomaniak-connect-openid' )
