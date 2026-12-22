@@ -1,12 +1,21 @@
 === Infomaniak Connect for OpenID ===
 Tags: oauth, openid, infomaniak
 Tested up to: 7.2
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 License: GPLv2 or later
 
 The Infomaniak Connect for OpenID plugin allows easy integration of OAuth2 authentication with Infomaniak into your WordPress site. With this plugin, users can log into your WordPress site using their Infomaniak credentials, which simplifies the authentication process and enhances security.
 
 == Changelog ==
+
+= 1.0.7 =
+
+* Security: Bind the OAuth state to the browser that started the login, preventing login cross-site request forgery (port of upstream OpenID Connect Generic 3.11.4, WPSEC-2026-3299)
+* Reliability: Keep the last JWKS keys working when the identity provider's JWKS endpoint fails, with retry backoff (port of upstream 3.12.x)
+* Reliability: Refetch the JWKS when a token's key ID is unknown, so signing-key rotation no longer causes failed logins until the cache expires
+* Reliability: JWKS responses without a usable signing key are never cached, and malformed key entries fail cleanly instead of raising a PHP fatal error
+* Security: Reject RSA signing keys weaker than 2048 bits, reject tokens with future iat/nbf claims, and allow 60 seconds of clock skew
+* CI: Run the test matrix on pull requests and verify PHP 8.0
 
 = 1.0.6 =
 
