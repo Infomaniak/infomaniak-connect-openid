@@ -76,27 +76,37 @@ class Test_State_Browser_Binding extends Infomaniak_OpenID_Connect_TestCase {
      */
     private function create_wrapper( bool $headers_sent = false, array $settings_overrides = array() ): array {
         $client = $this->create_client( $headers_sent );
-        $settings = new OpenID_Connect_Infomaniak_Option_Settings(
-            array_merge(
-                array(
-                    'endpoint_login'   => 'https://idp.example.com/authorize',
-                    'scope'            => 'openid',
-                    'client_id'        => 'test_client',
-                    'acr_values'       => '',
-                    'state_time_limit' => 180,
-                ),
-                $settings_overrides
-            )
+
+        /*
+         * The real settings class copies the INFOMANIAK_OIDC_* constants over its
+         * values, and the plugin file defines some of them unconditionally at load
+         * (others are defined irreversibly by test-settings-page.php). Use the
+         * mocked-settings pattern from test-account-linking.php so these tests are
+         * independent of both constants and stored options.
+         */
+        $settings_values = array_merge(
+            array(
+                'endpoint_login' => 'https://idp.example.com/authorize',
+                'scope'          => 'openid',
+                'client_id'      => 'test_client',
+                'acr_values'     => '',
+            ),
+            $settings_overrides
+        );
+        $mock_settings = $this->createMock( 'OpenID_Connect_Infomaniak_Option_Settings' );
+        $mock_settings->method( '__get' )->willReturnCallback(
+            static function ( $key ) use ( $settings_values ) {
+                return isset( $settings_values[ $key ] ) ? $settings_values[ $key ] : null;
+            }
+        );
+        $mock_settings->method( '__isset' )->willReturnCallback(
+            static function ( $key ) use ( $settings_values ) {
+                return isset( $settings_values[ $key ] );
+            }
         );
 
-        // A stored settings option (left by other tests) wins over the constructor defaults.
-        $settings->endpoint_login = $settings_overrides['endpoint_login'] ?? 'https://idp.example.com/authorize';
-        $settings->scope = $settings_overrides['scope'] ?? 'openid';
-        $settings->client_id = $settings_overrides['client_id'] ?? 'test_client';
-        $settings->acr_values = $settings_overrides['acr_values'] ?? '';
-
         return array(
-            new OpenID_Connect_Infomaniak_Client_Wrapper( $client, $settings, $this->createMock( 'OpenID_Connect_Infomaniak_Option_Logger' ) ),
+            new OpenID_Connect_Infomaniak_Client_Wrapper( $client, $mock_settings, $this->createMock( 'OpenID_Connect_Infomaniak_Option_Logger' ) ),
             $client,
         );
     }
