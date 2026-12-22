@@ -88,6 +88,12 @@ class Test_State_Browser_Binding extends Infomaniak_OpenID_Connect_TestCase {
             )
         );
 
+        // A stored settings option (left by other tests) wins over the constructor defaults.
+        $settings->endpoint_login = $settings_overrides['endpoint_login'] ?? 'https://idp.example.com/authorize';
+        $settings->scope = $settings_overrides['scope'] ?? 'openid';
+        $settings->client_id = $settings_overrides['client_id'] ?? 'test_client';
+        $settings->acr_values = $settings_overrides['acr_values'] ?? '';
+
         return array(
             new OpenID_Connect_Infomaniak_Client_Wrapper( $client, $settings, $this->createMock( 'OpenID_Connect_Infomaniak_Option_Logger' ) ),
             $client,
