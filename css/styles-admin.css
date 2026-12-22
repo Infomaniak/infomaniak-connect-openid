@@ -37,3 +37,8 @@
 #logger-table .col-details label {
 	font-weight: bold;
 }
+
+/* Warning text of the "Link Users Without Verified Email" setting. */
+.oidc-warning {
+	color: #b32d2e;
+}
