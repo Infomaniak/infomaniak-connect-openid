@@ -160,6 +160,12 @@ class Test_Account_Linking extends Infomaniak_OpenID_Connect_TestCase {
     /**
      * Emails that differ beyond ASCII letter case.
      *
+     * The look-alike case only reaches the linking comparison because the
+     * database matches the accented address to the stored one (WordPress
+     * default collations are accent-insensitive). On an accent-sensitive
+     * collation the claim would not match any user and fall through to
+     * user creation instead.
+     *
      * @return array<string, array{0: string, 1: string}>
      */
     public function look_alike_email_provider(): array {
